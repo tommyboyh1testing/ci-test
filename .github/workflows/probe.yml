@@ -1,0 +1,39 @@
+name: probe
+
+on:
+  pull_request:
+
+jobs:
+  show-claims:
+    runs-on: ubuntu-22.04
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Show event context
+        run: |
+          echo "github.event_name=${{ github.event_name }}"
+          echo "github.repository=${{ github.repository }}"
+          echo "github.actor=${{ github.actor }}"
+          echo "github.head_ref=${{ github.head_ref }}"
+          echo "github.base_ref=${{ github.base_ref }}"
+          echo "github.workflow_ref=${{ github.workflow_ref }}"
+          echo "PR head_repo=${{ github.event.pull_request.head.repo.full_name }}"
+          echo "PR base_repo=${{ github.event.pull_request.base.repo.full_name }}"
+          echo "head SHA=${{ github.event.pull_request.head.sha }}"
+
+      - name: Mint OIDC JWT and decode public claims
+        run: |
+          set -euo pipefail
+          TOKEN=$(curl -sLS \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" \
+            | jq -r .value)
+          echo "::add-mask::$TOKEN"
+          PAYLOAD=$(echo -n "$TOKEN" | cut -d. -f2)
+          PAD=$(( (4 - ${#PAYLOAD} % 4) % 4 ))
+          if [ "$PAD" -gt 0 ]; then
+            PAYLOAD="${PAYLOAD}$(printf '=%.0s' $(seq 1 $PAD))"
+          fi
+          echo "=== JWT public claims ==="
+          echo "$PAYLOAD" | tr '_-' '/+' | base64 -d 2>/dev/null | jq .
